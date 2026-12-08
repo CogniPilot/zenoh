@@ -16,7 +16,7 @@ use std::{fmt, sync::Arc};
 use async_trait::async_trait;
 use tokio::sync::Mutex as AsyncMutex;
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
-use web_sys::{BinaryType, CloseEvent, ErrorEvent, Event, MessageEvent, WebSocket};
+use web_sys::{BinaryType, CloseEvent, Event, MessageEvent, WebSocket};
 use zenoh_core::zasynclock;
 use zenoh_link_commons::{
     LinkAuthId, LinkManagerUnicastTrait, LinkUnicast, LinkUnicastTrait, NewLinkChannelSender,
@@ -45,7 +45,7 @@ pub struct LinkUnicastWs {
     leftovers: AsyncMutex<Option<(Vec<u8>, usize, usize)>>,
     _onopen: Closure<dyn FnMut(Event)>,
     _onmessage: Closure<dyn FnMut(MessageEvent)>,
-    _onerror: Closure<dyn FnMut(ErrorEvent)>,
+    _onerror: Closure<dyn FnMut(Event)>,
     _onclose: Closure<dyn FnMut(CloseEvent)>,
 }
 
@@ -86,8 +86,12 @@ impl LinkUnicastWs {
 
         let onerror_tx = event_tx.clone();
         let onerror_open_tx = open_tx.clone();
-        let onerror = Closure::wrap(Box::new(move |event: ErrorEvent| {
-            let message = format!("WebSocket error: {}", event.message());
+        // A WebSocket's `error` event is a plain `Event` with no detail (the
+        // HTML standard fires a simple event); reading `ErrorEvent.message` on
+        // it hands wasm-bindgen `undefined` for a string and throws. The close
+        // event that follows carries the code and reason.
+        let onerror = Closure::wrap(Box::new(move |_event: Event| {
+            let message = "WebSocket error".to_string();
             let _ = onerror_open_tx.try_send(Err(message.clone()));
             let _ = onerror_tx.send(WsEvent::Error(message));
         }) as Box<dyn FnMut(_)>);
